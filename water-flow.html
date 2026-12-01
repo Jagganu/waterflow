@@ -1,0 +1,1657 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Water Flow — Real-time Fluid Simulation</title>
+<style>
+  :root {
+    --bg: #0b1620;
+    --panel: rgba(12, 24, 34, 0.78);
+    --panel-border: rgba(255, 255, 255, 0.12);
+    --text: #e8f1f5;
+    --muted: #9db3bf;
+    --accent: #4fc3f7;
+    --accent-2: #26a69a;
+    --danger: #ef7c6a;
+    --radius: clamp(10px, 1.6vw, 16px);
+    --fs: clamp(12px, 1.35vw, 13.5px);
+    --fs-title: clamp(18px, 2.6vw, 26px);
+    --pad: clamp(10px, 1.8vw, 16px);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: var(--fs); -webkit-tap-highlight-color: transparent; }
+  #sim { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+  #sim.mode-rock { cursor: cell; }
+  #sim.mode-erase { cursor: not-allowed; }
+
+  /* Title */
+  .title { position: fixed; left: var(--pad); top: var(--pad); pointer-events: none; max-width: min(60vw, 520px);
+    padding: 6px 14px 8px 12px; margin: -6px 0 0 -12px; border-radius: 12px;
+    background: linear-gradient(100deg, rgba(6,14,20,0.66) 0%, rgba(6,14,20,0.42) 60%, rgba(6,14,20,0) 100%);
+    text-shadow: 0 1px 2px rgba(0,0,0,0.9), 0 2px 12px rgba(0,0,0,0.6); }
+  .title h1 { margin: 0; font-size: var(--fs-title); font-weight: 600; letter-spacing: 0.01em; line-height: 1.15; }
+  .title p { margin: 4px 0 0; color: #d2dfe6; font-size: var(--fs); }
+
+  /* Control panel */
+  .panel { position: fixed; top: var(--pad); right: var(--pad); width: min(312px, calc(100vw - 2 * var(--pad)));
+    max-height: calc(100vh - 2 * var(--pad) - 56px); overflow-y: auto; overscroll-behavior: contain;
+    background: var(--panel); border: 1px solid var(--panel-border); border-radius: var(--radius);
+    padding: var(--pad); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 10px 40px rgba(0,0,0,0.35); transition: transform 0.28s ease, opacity 0.28s ease; }
+  .panel.hidden { opacity: 0; transform: translateY(12px); pointer-events: none; }
+  .section { margin-bottom: 10px; }
+  .section:last-child { margin-bottom: 0; }
+  .section h2 { margin: 0 0 4px; font-size: 0.82em; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .row.sliders { flex-direction: column; gap: 2px; }
+
+  button { font: inherit; color: var(--text); background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 8px; padding: 7px 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    line-height: 1.1; transition: background 0.15s, border-color 0.15s, transform 0.1s; min-height: 36px; }
+  button:hover { background: rgba(255,255,255,0.14); }
+  button:active { transform: scale(0.97); }
+  button.on { background: rgba(79,195,247,0.22); border-color: rgba(79,195,247,0.65); color: #fff; }
+  button.danger { border-color: rgba(239,124,106,0.5); }
+  button svg { width: 1.1em; height: 1.1em; flex: none; }
+  button.primary { background: linear-gradient(135deg, rgba(79,195,247,0.35), rgba(38,166,154,0.35)); border-color: rgba(79,195,247,0.6); }
+
+  .slider { display: grid; grid-template-columns: 72px 1fr 44px; align-items: center; gap: 8px; padding: 0; }
+  .slider label { color: var(--muted); white-space: nowrap; }
+  .slider output { text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 20px; background: transparent; margin: 0; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.18); }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.18); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%;
+    background: var(--accent); border: 2px solid #0b1620; box-shadow: 0 0 0 2px rgba(79,195,247,0.4); }
+  input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); border: 2px solid #0b1620; }
+  select { font: inherit; color: var(--text); background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 7px 8px; }
+
+  .toggle { position: fixed; right: var(--pad); bottom: calc(var(--pad) + env(safe-area-inset-bottom, 0px)); z-index: 5; }
+  .toggle button { border-radius: 999px; padding: 9px 14px; font-weight: 600; box-shadow: 0 6px 24px rgba(0,0,0,0.4); }
+  .hint { position: fixed; left: var(--pad); bottom: calc(var(--pad) + env(safe-area-inset-bottom, 0px)); color: #d7e2e8;
+    font-size: 0.9em; pointer-events: none; text-shadow: 0 1px 2px rgba(0,0,0,0.95), 0 0 10px rgba(0,0,0,0.8); max-width: min(70vw, 520px); }
+  .status { position: fixed; left: 50%; bottom: var(--pad); transform: translateX(-50%); font-size: 0.85em; color: #d7e2e8;
+    font-variant-numeric: tabular-nums; pointer-events: none; text-align: center; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,0.95), 0 0 10px rgba(0,0,0,0.8); }
+  .status .pause-tag { display: none; color: #ffd166; font-weight: 600; }
+  body.paused .status .pause-tag { display: inline; }
+
+  /* Emitters overlay */
+  #overlay { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .emitter { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%;
+    border: 2px solid rgba(79,195,247,0.9); background: rgba(79,195,247,0.18); box-shadow: 0 0 10px rgba(79,195,247,0.5); }
+  .emitter::before { content: ""; position: absolute; left: 50%; top: 50%; width: 26px; height: 2px; background: rgba(79,195,247,0.95);
+    transform-origin: 0 50%; transform: rotate(var(--rot, 0deg)); border-radius: 1px; }
+  .emitter.vortex { border-style: dashed; }
+  .emitter.vortex::before { display: none; }
+  .rock-preview { position: absolute; border-radius: 50%; border: 2px dashed rgba(255, 209, 102, 0.9); background: rgba(255,209,102,0.12);
+    margin: 0; transform: translate(-50%, -50%); display: none; }
+
+  #fatal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 24px; background: rgba(5,10,15,0.92); z-index: 10; }
+  #fatal.show { display: flex; }
+  #fatal .box { max-width: 520px; background: var(--panel); border: 1px solid var(--panel-border); border-radius: var(--radius); padding: 20px; }
+  #fatal pre { white-space: pre-wrap; color: #ffd166; font-size: 0.9em; }
+
+  @media (max-width: 640px) {
+    .title p { display: none; }
+    .title { max-width: 70vw; }
+    .panel { top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-height: 62vh; border-radius: var(--radius) var(--radius) 0 0;
+      border-left: 0; border-right: 0; border-bottom: 0; padding-bottom: calc(var(--pad) + 56px + env(safe-area-inset-bottom, 0px)); }
+    .panel.hidden { transform: translateY(100%); }
+    .slider { grid-template-columns: 64px 1fr 42px; }
+    .hint { bottom: calc(var(--pad) + 56px + env(safe-area-inset-bottom, 0px)); max-width: calc(100vw - 140px); }
+    .status { bottom: calc(var(--pad) + 56px + env(safe-area-inset-bottom, 0px)); max-width: calc(100vw - 2 * var(--pad)); }
+  }
+  @media (max-width: 640px) { .hint { display: none; } }
+</style>
+</head>
+<body>
+<canvas id="sim"></canvas>
+<div id="overlay"></div>
+
+<div class="title">
+  <h1>Water Flow</h1>
+  <p>Real-time Navier–Stokes fluid with a refracting, sun-lit surface. Drag the water to stir it.</p>
+</div>
+
+<div class="panel" id="panel">
+  <div class="section">
+    <h2>Tool</h2>
+    <div class="row" id="modes">
+      <button data-mode="stir" class="on" title="Drag to push the water (1)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M4 6h16M4 18h16"/></svg>Stir</button>
+      <button data-mode="jet" title="Click / drag to place a water jet (2)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h12M11 8l4 4-4 4M19 5v14"/></svg>Jet</button>
+      <button data-mode="rock" title="Click or drag to size a rock (3)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 18l3-9 5-3 4 7-2 5z"/></svg>Rock</button>
+      <button data-mode="erase" class="danger" title="Remove a jet or rock (4)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M9 6l6 12"/></svg>Erase</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Scene</h2>
+    <div class="row" id="presets">
+      <button data-preset="stream" class="on">Mountain stream</button>
+      <button data-preset="rapids">River rapids</button>
+      <button data-preset="pond">Calm pond</button>
+      <button data-preset="whirl">Whirlpool</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button id="btn-pause"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg><span>Pause</span></button>
+      <button id="btn-reset"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5"/></svg>Reset water</button>
+      <button id="btn-rain" title="Random rain drops"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 13a4 4 0 0 1 0-8 5 5 0 0 1 9.6 1.5A3.5 3.5 0 0 1 17 13M8 16l-1 3M12 16l-1 3M16 16l-1 3"/></svg>Rain</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Physics</h2>
+    <div class="row sliders">
+      <div class="slider"><label for="s-flow">Flow speed</label><input id="s-flow" type="range" min="0" max="1" step="0.01"><output>0.45</output></div>
+      <div class="slider"><label for="s-visc">Viscosity</label><input id="s-visc" type="range" min="0" max="2" step="0.01"><output>0.3</output></div>
+      <div class="slider"><label for="s-swirl">Swirl</label><input id="s-swirl" type="range" min="0" max="1" step="0.01"><output>0.5</output></div>
+      <div class="slider"><label for="s-ripple">Ripples</label><input id="s-ripple" type="range" min="0" max="1" step="0.01"><output>0.6</output></div>
+      <div class="slider"><label for="s-foam">Foam</label><input id="s-foam" type="range" min="0" max="1" step="0.01"><output>0.5</output></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Look</h2>
+    <div class="row sliders">
+      <div class="slider"><label for="s-depth">Depth</label><input id="s-depth" type="range" min="0" max="1" step="0.01"><output>0.4</output></div>
+      <div class="slider"><label for="s-sun">Sun angle</label><input id="s-sun" type="range" min="0" max="1" step="0.01"><output>0.3</output></div>
+      <div class="slider"><label for="s-glints">Glints</label><input id="s-glints" type="range" min="0" max="1" step="0.01"><output>0.6</output></div>
+      <div class="slider"><label for="s-caustics">Caustics</label><input id="s-caustics" type="range" min="0" max="1" step="0.01"><output>0.5</output></div>
+    </div>
+    <div class="slider" style="grid-template-columns: 72px 1fr; margin-top:4px">
+      <label for="s-quality">Quality</label>
+      <select id="s-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
+    </div>
+  </div>
+</div>
+
+<div class="toggle"><button id="btn-toggle" aria-label="Toggle controls"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Controls</button></div>
+<div class="hint">Drag to stir · click to ripple · <b>Space</b> pause · <b>R</b> reset · <b>1–4</b> tools</div>
+<div class="status"><span class="pause-tag">PAUSED · </span><span id="fps">– fps</span> · <span id="res"></span></div>
+
+<div id="fatal"><div class="box"><h2>WebGL is not available</h2><p>This simulation needs WebGL with floating-point textures. Try a recent Chrome, Edge, Firefox or Safari with hardware acceleration enabled.</p><pre id="fatal-msg"></pre></div></div>
+
+<script>
+'use strict';
+// ============================================================================
+//  Shaders (GLSL ES 1.0 — runs on both WebGL1 and WebGL2 contexts)
+// ============================================================================
+const VERT = `
+  precision highp float;
+  attribute vec2 aPosition;
+  varying vec2 vUv;
+  varying vec2 vL;
+  varying vec2 vR;
+  varying vec2 vT;
+  varying vec2 vB;
+  uniform vec2 texelSize;
+  void main () {
+    vUv = aPosition * 0.5 + 0.5;
+    vL = vUv - vec2(texelSize.x, 0.0);
+    vR = vUv + vec2(texelSize.x, 0.0);
+    vT = vUv + vec2(0.0, texelSize.y);
+    vB = vUv - vec2(0.0, texelSize.y);
+    gl_Position = vec4(aPosition, 0.0, 1.0);
+  }
+`;
+
+// Shared helpers: hashes, noise, and the meandering channel shape used by the
+// bank mask, the riverbed bake and the water shader.
+const COMMON = `
+  precision highp float;
+  varying vec2 vUv;
+  varying vec2 vL;
+  varying vec2 vR;
+  varying vec2 vT;
+  varying vec2 vB;
+  uniform vec2 texelSize;
+  float hash12 (vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+  vec2 hash22 (vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+  }
+  float vnoise (vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+  float fbm (vec2 p) {    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+      v += a * vnoise(p);
+      p = p * 2.03 + 17.1;
+      a *= 0.5;
+    }
+    return v;
+  }
+  // Caustic network: bright lines along the borders of jittered Voronoi cells, two layers
+  // drifting at different speeds. Cheap stand-in for light focused by the surface ripples.
+  float causticNet (vec2 q, float t) {
+    float acc = 0.0;
+    for (int k = 0; k < 2; k++) {
+      vec2 fk = k == 0 ? q : q * 1.41 + 3.7;
+      vec2 drift = k == 0 ? vec2(0.07, 0.03) : vec2(-0.05, 0.06);
+      vec2 qq = fk + drift * t;
+      vec2 i = floor(qq);
+      vec2 f = fract(qq);
+      float F1 = 1e9;
+      float F2 = 1e9;
+      for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+          vec2 g = vec2(float(x), float(y));
+          vec2 r = g + hash22(i + g) - f;
+          float d = dot(r, r);
+          if (d < F1) { F2 = F1; F1 = d; } else if (d < F2) { F2 = d; }
+        }
+      }
+      acc += (1.0 - smoothstep(0.0, 0.14, sqrt(F2) - sqrt(F1))) * (k == 0 ? 0.65 : 0.35);
+    }
+    return acc;
+  }
+  float channelCenter (float x) {
+    return 0.5 + 0.13 * sin(x * 6.2831853 * 0.9 + 0.6) + 0.05 * sin(x * 6.2831853 * 2.3 + 2.1);
+  }
+  float channelHalfWidth (float x) {
+    return 0.30 + 0.04 * sin(x * 6.2831853 * 1.7 + 1.3);
+  }
+  // Signed distance to the water's edge in screen-height units (> 0 = under water).
+  // Returns a huge value when banks are disabled, i.e. the whole domain is water.
+  float channelSD (vec2 uv, float banks) {
+    if (banks < 0.5) return 10.0;
+    float cy = channelCenter(uv.x);
+    float side = uv.y > cy ? 1.0 : -1.0;
+    float n = (vnoise(vec2(uv.x * 14.0, side * 3.7)) - 0.5) * 0.07 + (vnoise(vec2(uv.x * 40.0, side * 9.1)) - 0.5) * 0.02;
+    return channelHalfWidth(uv.x) - abs(uv.y - cy) + n;
+  }
+`;
+
+const FRAG = {};
+FRAG.copy = COMMON + `
+  uniform sampler2D uTexture;
+  void main () { gl_FragColor = texture2D(uTexture, vUv); }
+`;
+FRAG.clear = COMMON + `
+  uniform sampler2D uTexture;
+  uniform float value;
+  void main () { gl_FragColor = value * texture2D(uTexture, vUv); }
+`;
+FRAG.splat = COMMON + `
+  uniform sampler2D uTarget;
+  uniform float aspectRatio;
+  uniform vec4 color;
+  uniform vec2 point;
+  uniform float radius;
+  uniform float uClamp;
+  void main () {
+    vec2 p = vUv - point;
+    p.x *= aspectRatio;
+    float fall = exp(-dot(p, p) / radius);
+    vec4 base = texture2D(uTarget, vUv);
+    vec4 c = base + fall * color;
+    if (uClamp > 0.0) {
+      float l = length(c.xy);
+      if (l > uClamp) c.xy *= uClamp / l;
+    }
+    gl_FragColor = c;
+  }
+`;
+FRAG.maskRock = COMMON + `
+  uniform float aspectRatio;
+  uniform vec2 point;
+  uniform float radius;
+  void main () {
+    vec2 p = vUv - point;
+    p.x *= aspectRatio;
+    float m = 1.0 - smoothstep(radius * 0.88, radius, length(p));
+    gl_FragColor = vec4(m, 0.0, 0.0, 1.0);
+  }
+`;
+FRAG.maskBanks = COMMON + `
+  uniform float uBanks;
+  void main () {
+    float sd = channelSD(vUv, uBanks);
+    float dry = 1.0 - smoothstep(0.0, 0.03, sd);
+    gl_FragColor = vec4(dry, 0.0, 0.0, 1.0);
+  }
+`;
+FRAG.advection = COMMON + `
+  uniform sampler2D uVelocity;
+  uniform sampler2D uSource;
+  uniform vec2 dyeTexelSize;
+  uniform float dt;
+  uniform float dissipation;
+  uniform float aspectRatio;
+  #ifdef MANUAL_FILTERING
+  vec4 bilerp (sampler2D sam, vec2 uv, vec2 tsize) {
+    vec2 st = uv / tsize - 0.5;
+    vec2 iuv = floor(st);
+    vec2 fuv = fract(st);
+    vec4 a = texture2D(sam, (iuv + vec2(0.5, 0.5)) * tsize);
+    vec4 b = texture2D(sam, (iuv + vec2(1.5, 0.5)) * tsize);
+    vec4 c = texture2D(sam, (iuv + vec2(0.5, 1.5)) * tsize);
+    vec4 d = texture2D(sam, (iuv + vec2(1.5, 1.5)) * tsize);
+    return mix(mix(a, b, fuv.x), mix(c, d, fuv.x), fuv.y);
+  }
+  #endif
+  void main () {
+  #ifdef MANUAL_FILTERING
+    vec2 coord = vUv - dt * bilerp(uVelocity, vUv, texelSize).xy * vec2(1.0 / aspectRatio, 1.0);
+    vec4 result = bilerp(uSource, coord, dyeTexelSize);
+  #else
+    vec2 coord = vUv - dt * texture2D(uVelocity, vUv).xy * vec2(1.0 / aspectRatio, 1.0);
+    vec4 result = texture2D(uSource, coord);
+  #endif
+    float decay = 1.0 + dissipation * dt;
+    gl_FragColor = result / decay;
+  }
+`;
+FRAG.curl = COMMON + `
+  uniform sampler2D uVelocity;
+  void main () {
+    float L = texture2D(uVelocity, vL).y;
+    float R = texture2D(uVelocity, vR).y;
+    float T = texture2D(uVelocity, vT).x;
+    float B = texture2D(uVelocity, vB).x;
+    float vorticity = R - L - T + B;
+    gl_FragColor = vec4(0.5 * vorticity, 0.0, 0.0, 1.0);
+  }
+`;
+// Vorticity confinement: re-inject the small eddies that numerical diffusion smears out.
+FRAG.vorticity = COMMON + `
+  uniform sampler2D uVelocity;
+  uniform sampler2D uCurl;
+  uniform float curl;
+  uniform float dt;
+  uniform float uInvTexel;
+  void main () {
+    float L = texture2D(uCurl, vL).x;
+    float R = texture2D(uCurl, vR).x;
+    float T = texture2D(uCurl, vT).x;
+    float B = texture2D(uCurl, vB).x;
+    float C = texture2D(uCurl, vUv).x;
+    vec2 force = 0.5 * vec2(abs(T) - abs(B), abs(R) - abs(L));
+    force /= length(force) + 0.0001;
+    force *= curl * C * uInvTexel;
+    force.y *= -1.0;
+    vec2 velocity = texture2D(uVelocity, vUv).xy;
+    velocity += force * dt;
+    gl_FragColor = vec4(velocity, 0.0, 1.0);
+  }
+`;
+FRAG.divergence = COMMON + `
+  uniform sampler2D uVelocity;
+  void main () {
+    float L = texture2D(uVelocity, vL).x;
+    float R = texture2D(uVelocity, vR).x;
+    float T = texture2D(uVelocity, vT).y;
+    float B = texture2D(uVelocity, vB).y;
+    vec2 C = texture2D(uVelocity, vUv).xy;
+    if (vL.x < 0.0) { L = C.x; }        // open inlet
+    if (vR.x > 1.0) { R = C.x; }        // open outlet
+    if (vT.y > 1.0) { T = -C.y; }       // solid walls top / bottom
+    if (vB.y < 0.0) { B = -C.y; }
+    float div = 0.5 * (R - L + T - B);
+    gl_FragColor = vec4(div, 0.0, 0.0, 1.0);
+  }
+`;
+FRAG.pressure = COMMON + `
+  uniform sampler2D uPressure;
+  uniform sampler2D uDivergence;
+  void main () {
+    float L = texture2D(uPressure, vL).x;
+    float R = texture2D(uPressure, vR).x;
+    float T = texture2D(uPressure, vT).x;
+    float B = texture2D(uPressure, vB).x;
+    float divergence = texture2D(uDivergence, vUv).x;
+    float pressure = (L + R + B + T - divergence) * 0.25;
+    gl_FragColor = vec4(pressure, 0.0, 0.0, 1.0);
+  }
+`;
+FRAG.gradientSubtract = COMMON + `
+  uniform sampler2D uPressure;
+  uniform sampler2D uVelocity;
+  uniform sampler2D uMask;
+  void main () {
+    float L = texture2D(uPressure, vL).x;
+    float R = texture2D(uPressure, vR).x;
+    float T = texture2D(uPressure, vT).x;
+    float B = texture2D(uPressure, vB).x;
+    vec2 velocity = texture2D(uVelocity, vUv).xy;
+    velocity.xy -= 0.5 * vec2(R - L, T - B);
+    float m = texture2D(uMask, vUv).x;
+    velocity *= 1.0 - smoothstep(0.15, 0.6, m);
+    gl_FragColor = vec4(velocity, 0.0, 1.0);
+  }
+`;
+// External forces on the velocity: stream inflow, jets / vortices, the push of
+// surface slopes, solid obstacles, a speed cap and viscous dissipation.
+FRAG.forces = COMMON + `
+  uniform sampler2D uVelocity;
+  uniform sampler2D uDye;
+  uniform sampler2D uMask;
+  uniform float aspectRatio;
+  uniform float dt;
+  uniform float uDissipation;
+  uniform float uMaxSpeed;
+  uniform float uSlopeForce;
+  uniform float uSlopeScale;
+  uniform float uRelax;
+  uniform vec4 uInflow;            // speed, band width, dirX, dirY
+  uniform vec4 uEmitters[16];      // x, y, radius, type (0 jet, 1 vortex)
+  uniform vec4 uEmitterData[16];   // dirX, dirY, speed, foam rate
+  uniform int uEmitterCount;
+  void main () {
+    vec2 v = texture2D(uVelocity, vUv).xy;
+    float m = texture2D(uMask, vUv).x;
+    float wet = 1.0 - smoothstep(0.15, 0.6, m);
+    if (uInflow.x > 0.0) {
+      // The current: stream water is dragged toward its free-flow speed (gravity against
+      // bed friction), so the whole reach moves instead of only the water near the inlet.
+      vec2 target = uInflow.zw * uInflow.x * (uRelax + uDissipation) / uRelax;
+      v += (target - v) * uRelax * dt * wet;
+      // Open inlet: water entering the domain carries the free-flow speed.
+      float w = 1.0 - smoothstep(0.0, uInflow.y, vUv.x);
+      v = mix(v, uInflow.zw * uInflow.x, w);
+    }
+    for (int i = 0; i < 16; i++) {
+      if (i >= uEmitterCount) break;
+      vec4 e = uEmitters[i];
+      vec4 d = uEmitterData[i];
+      vec2 p = vUv - e.xy;
+      p.x *= aspectRatio;
+      float dist = length(p);
+      float fall = exp(-dist * dist / (e.z * e.z));
+      vec2 target = d.xy * d.z;
+      if (e.w > 0.5) target = vec2(-p.y, p.x) / max(dist, 0.0001) * d.z;
+      v += (target - v) * fall * min(1.0, 8.0 * dt);
+    }
+    float hL = texture2D(uDye, vL).y;
+    float hR = texture2D(uDye, vR).y;
+    float hT = texture2D(uDye, vT).y;
+    float hB = texture2D(uDye, vB).y;
+    vec2 slope = vec2(hR - hL, hT - hB) / (2.0 * texelSize.y) * uSlopeScale;
+    v -= slope * uSlopeForce * dt;
+    v *= 1.0 - smoothstep(0.15, 0.6, m);
+    float sp = length(v);
+    if (sp > uMaxSpeed) v *= uMaxSpeed / sp;
+    v /= 1.0 + uDissipation * dt;
+    gl_FragColor = vec4(v, 0.0, 1.0);
+  }
+`;
+// Dye texture channels: R = foam, G = surface height, B = previous height.
+FRAG.dyeForces = COMMON + `
+  uniform sampler2D uDye;
+  uniform sampler2D uCurl;
+  uniform sampler2D uDivergence;
+  uniform sampler2D uVelocity;
+  uniform sampler2D uMask;
+  uniform float aspectRatio;
+  uniform float dt;
+  uniform float uInvTexel;
+  uniform float uTime;
+  uniform float uFoam;
+  uniform float uMicro;
+  uniform float uPile;
+  uniform vec2 uDyeRes;
+  uniform vec4 uEmitters[16];
+  uniform vec4 uEmitterData[16];
+  uniform int uEmitterCount;
+  uniform vec4 uRocks[24];
+  uniform int uRockCount;
+  void main () {
+    vec4 d = texture2D(uDye, vUv);
+    float foam = d.x;
+    float H = d.y;
+    vec2 v = texture2D(uVelocity, vUv).xy;
+    float speed = length(v);
+    float shear = abs(texture2D(uCurl, vUv).x) * uInvTexel;
+    float div = texture2D(uDivergence, vUv).x * uInvTexel;
+    // white water is born where the flow shears hard (wakes, bank edges, jets)
+    foam += uFoam * max(shear - 2.0, 0.0) * dt * 0.15;
+    // ... and in the wake immediately downstream of every rock
+    vec2 flow = v / max(speed, 0.0001);
+    for (int i = 0; i < 24; i++) {
+      if (i >= uRockCount) break;
+      vec4 rk = uRocks[i];
+      vec2 q = vUv - rk.xy;
+      q.x *= aspectRatio;
+      float along = dot(q, flow);
+      float lateral = abs(dot(q, vec2(-flow.y, flow.x)));
+      float r = rk.z;
+      float wake = exp(-lateral * lateral / (r * r * 0.45)) * (1.0 - smoothstep(r * 0.6, r * 5.0, along)) * step(-r * 0.6, along);
+      foam += uFoam * wake * min(speed * 4.0, 1.5) * dt * 0.55;
+      // ... and a burst where the flow hits the upstream nose
+      float nose = exp(-pow((along + r * 1.05) / (r * 0.35), 2.0)) * exp(-lateral * lateral / (r * r * 0.5));
+      foam += uFoam * nose * min(speed * 4.0, 1.5) * dt * 1.2;
+      // the surface heaps up against the nose (bow wave) and breaks into lee waves behind
+      float force = min(speed * 4.0, 1.5);
+      H += uPile * 2.5 * nose * force * dt;
+      H += (hash12(floor(vUv * uDyeRes / 3.0) + fract(uTime * 5.1) * 97.0) - 0.5) * uMicro * 2.0 * wake * force * dt;
+    }
+    for (int i = 0; i < 16; i++) {
+      if (i >= uEmitterCount) break;
+      vec4 e = uEmitters[i];
+      vec4 ed = uEmitterData[i];
+      vec2 p = vUv - e.xy;
+      p.x *= aspectRatio;
+      float fall = exp(-dot(p, p) / (e.z * e.z));
+      foam += ed.w * fall * dt;
+    }
+    // fast water roughens the surface: coherent 4-texel noise, re-drawn every frame, which the
+    // wave equation turns into travelling wavelets (per-texel white noise would be invisible)
+    float n = hash12(floor(vUv * uDyeRes / 4.0) + fract(uTime * 7.13) * 311.0) - 0.5;
+    H += n * uMicro * min(speed * 2.5, 1.0) * dt;
+    H += -div * uPile * dt;
+    float m = texture2D(uMask, vUv).x;
+    float wet = 1.0 - smoothstep(0.05, 0.4, m);
+    foam *= wet;
+    H *= wet;
+    foam = clamp(foam, 0.0, 3.0);
+    H = clamp(H, -1.0, 1.0);
+    gl_FragColor = vec4(foam, H, d.z, 0.0);
+  }
+`;
+// Damped wave equation on the surface height (ripples from taps, drops and turbulence).
+FRAG.wave = COMMON + `
+  uniform sampler2D uDye;
+  uniform float uWaveSpeed;
+  uniform float uDamping;
+  uniform float dt;
+  void main () {
+    vec4 d = texture2D(uDye, vUv);
+    float L = texture2D(uDye, vL).y;
+    float R = texture2D(uDye, vR).y;
+    float T = texture2D(uDye, vT).y;
+    float B = texture2D(uDye, vB).y;
+    float lap = L + R + T + B - 4.0 * d.y;
+    float c = uWaveSpeed * dt;
+    float Hn = (2.0 * d.y - d.z + c * c * lap) * uDamping;
+    gl_FragColor = vec4(d.x, Hn, d.y, 0.0);
+  }
+`;
+// Riverbed bake: RGB = lit bed colour (linear), A = water depth factor (0 = dry bank).
+FRAG.bottom = COMMON + `
+  uniform float aspectRatio;
+  uniform float uBanks;
+  uniform vec3 uSunDir;
+  vec3 pebblePalette (float id) {
+    if (id < 0.18) return vec3(0.62, 0.61, 0.58);
+    if (id < 0.34) return vec3(0.76, 0.70, 0.60);
+    if (id < 0.50) return vec3(0.48, 0.43, 0.37);
+    if (id < 0.64) return vec3(0.66, 0.52, 0.34);
+    if (id < 0.78) return vec3(0.55, 0.36, 0.27);
+    if (id < 0.90) return vec3(0.30, 0.30, 0.31);
+    return vec3(0.70, 0.60, 0.52);
+  }
+  // One layer of Voronoi pebbles: flattened, irregular, facet-shaded stones.
+  vec4 pebbles (vec2 p, float scale, float seed, vec3 sunDir) {
+    vec2 q = p * scale + seed * 7.3;
+    vec2 i = floor(q);
+    vec2 f = fract(q);
+    float minD = 1e9;
+    vec2 minR = vec2(0.0);
+    vec2 cell = vec2(0.0);
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        vec2 g = vec2(float(x), float(y));
+        vec2 o = hash22(i + g);
+        vec2 r = g + o - f;
+        float d = dot(r, r);
+        if (d < minD) { minD = d; minR = r; cell = i + g; }
+      }
+    }
+    float dist = sqrt(minD);
+    float id = hash12(cell + seed);
+    float ang = atan(minR.y, minR.x);
+    // the outline wobbles with the angle, so stones are not discs
+    float rad = 0.26 + 0.24 * hash12(cell + 1.7);
+    rad *= 1.0 + (vnoise(vec2(ang * 3.0 + id * 31.0, id * 7.0)) - 0.5) * 0.45;
+    float cov = 1.0 - smoothstep(rad - 0.02, rad, dist);
+    if (cov <= 0.0) return vec4(0.0);
+    float hgt = sqrt(max(0.0, 1.0 - dist * dist / (rad * rad)));
+    // flattened dome, tilted per stone, roughened into small facets
+    vec2 tilt = (hash22(cell + 3.1) - 0.5) * 0.8;
+    vec3 n = normalize(vec3(minR / rad * 0.9 + tilt, 0.45 + 0.75 * hgt));
+    n = normalize(n + vec3(vnoise(q * 16.0 + id * 5.0) - 0.5, vnoise(q * 16.0 + id * 5.0 + 7.3) - 0.5, 0.0) * 0.5);
+    vec3 col = pebblePalette(id);
+    col *= 0.78 + 0.44 * vnoise(q * 6.0 + id * 10.0);
+    col *= 0.88 + 0.24 * vnoise(q * 42.0 + id * 3.0);
+    float diff = max(dot(n, sunDir), 0.0);
+    float ao = 0.4 + 0.6 * hgt;
+    float rim = 0.35 + 0.65 * smoothstep(rad - 0.12, rad - 0.04, dist);   // dark seam between stones
+    vec3 hv = normalize(sunDir + vec3(0.0, 0.0, 1.0));
+    float spec = pow(max(dot(n, hv), 0.0), 24.0) * 0.22;
+    col = col * (0.25 + 0.85 * diff) * ao * rim + spec * vec3(1.0, 0.97, 0.9);
+    // contact shadow where this stone meets its neighbour on the side away from the sun
+    float away = dot(minR / max(dist, 0.001), -sunDir.xy);
+    col *= 1.0 - 0.45 * smoothstep(rad - 0.10, rad, dist) * (0.5 + 0.5 * away);
+    return vec4(col, cov);
+  }
+  void main () {
+    vec2 p = vUv - 0.5;
+    p.x *= aspectRatio;
+    float sd = channelSD(vUv, uBanks);
+    float dry = 1.0 - smoothstep(0.0, 0.02, sd);
+    // rivers are deepest along the thalweg (channel centre) and shallow toward the bars
+    float depth = smoothstep(0.0, 0.10, sd);
+    if (uBanks > 0.5) depth *= (0.45 + 0.55 * smoothstep(0.04, 0.30, sd)) * (0.85 + 0.3 * fbm(p * 4.0 + 2.0));
+    else depth *= 0.7 + 0.3 * (1.0 - smoothstep(0.0, 0.6, length(p)));
+    float sandN = fbm(p * 30.0);
+    vec3 col = mix(vec3(0.58, 0.52, 0.42), vec3(0.74, 0.68, 0.57), sandN);
+    col *= 0.86 + 0.28 * vnoise(p * 160.0);
+    col *= 0.9 + 0.2 * vnoise(p * 420.0);
+    // pebble beds come in patches, with bare sand and fine gravel between them
+    float patch1 = smoothstep(0.30, 0.55, fbm(p * 3.0 + 5.0));
+    float patch2 = smoothstep(0.38, 0.62, fbm(p * 2.1 + 9.0));
+    vec4 peb0 = pebbles(p, 11.0, 4.0, uSunDir);
+    vec4 peb1 = pebbles(p, 20.0, 1.0, uSunDir);
+    vec4 peb1b = pebbles(p, 29.0, 6.0, uSunDir);
+    vec4 peb2 = pebbles(p, 48.0, 2.0, uSunDir);
+    vec4 peb3 = pebbles(p, 9.0, 3.0, uSunDir);
+    // stone size varies from patch to patch, so the bed does not look tiled
+    float fine = smoothstep(0.40, 0.60, fbm(p * 1.7 + 21.0));
+    vec4 mid = mix(peb1, peb1b, fine);
+    col = mix(col, mid.rgb, mid.a * (0.4 + 0.55 * patch1));
+    col = mix(col, peb2.rgb, peb2.a * (0.35 + 0.5 * patch2));
+    col = mix(col, peb0.rgb, peb0.a * 0.6 * patch2);
+    col = mix(col, peb3.rgb, peb3.a * dry * 0.25);
+    col = mix(col, col * vec3(1.10, 1.06, 0.96), dry);
+    // submerged stone is wet: darker and more saturated; deeper water hides it further
+    float under = 1.0 - dry;
+    col = mix(vec3(dot(col, vec3(0.3333))), col, 1.0 + 0.22 * under);
+    col *= 1.0 - 0.18 * under;
+    col *= 1.0 - 0.42 * depth;
+    float wetBand = (1.0 - smoothstep(-0.055, 0.0, sd)) * uBanks;
+    col *= 1.0 - 0.45 * wetBand;
+    float moss = smoothstep(0.45, 0.75, fbm(p * 4.0 + 11.0) * 0.7 + 0.3 * vnoise(p * 17.0 + 3.0)) * (1.0 - smoothstep(-0.40, -0.14, sd)) * uBanks;
+    vec3 mossCol = mix(vec3(0.10, 0.20, 0.05), vec3(0.25, 0.38, 0.10), vnoise(p * 40.0));
+    mossCol *= 0.55 + 0.9 * vnoise(p * 110.0 + 3.0);   // tufts, not a flat mat
+    col = mix(col, mossCol * (0.6 + 0.6 * max(uSunDir.z, 0.0)), moss);
+    col = pow(max(col, 0.0), vec3(2.2));
+    gl_FragColor = vec4(col, depth);
+  }
+`;
+// Final water shading: refraction of the bed, absorption by depth, caustics,
+// Fresnel sky reflection, sun glints, foam, rocks, shoreline, tone mapping.
+FRAG.display = COMMON + `
+  uniform sampler2D uDye;
+  uniform sampler2D uBottom;
+  uniform sampler2D uVelocity;
+  uniform float aspectRatio;
+  uniform float uTime;
+  uniform float uNormal;
+  uniform vec2 uDyeRes;
+  uniform float uCaustics;
+  uniform float uDepth;
+  uniform float uRefl;
+  uniform float uGlints;
+  uniform vec3 uSunDir;
+  uniform float uFoamAmount;
+  uniform float uBanks;
+  uniform vec4 uRocks[24];   // x, y, radius, seed
+  uniform int uRockCount;
+  vec3 skyColor (vec3 r, vec3 sunDir) {
+    float elev = clamp(r.z, 0.0, 1.0);
+    vec3 horizon = vec3(0.82, 0.88, 0.95);
+    vec3 zenith = vec3(0.22, 0.45, 0.85);
+    vec3 c = mix(horizon, zenith, pow(smoothstep(0.0, 1.0, elev), 0.6));
+    // cumulus clouds on a plane overhead: their bright patches are what makes ripples readable
+    vec2 cuv = r.xy / (r.z + 0.25) * 3.5 + vec2(uTime * 0.01, 0.0);
+    float cl = fbm(cuv);
+    float clouds = smoothstep(0.47, 0.70, cl) * smoothstep(0.02, 0.25, elev);
+    c = mix(c, vec3(1.05, 1.03, 1.0) * (0.72 + 0.4 * cl), clouds * 0.9);
+    float trees = 1.0 - smoothstep(0.32, 0.58, elev);
+    float tn = vnoise(vec2(r.x * 9.0, elev * 4.0));
+    vec3 treeCol = mix(vec3(0.08, 0.14, 0.06), vec3(0.16, 0.26, 0.10), tn);
+    c = mix(c, treeCol, trees * 0.9);
+    float sd = max(dot(r, sunDir), 0.0);
+    c += vec3(1.0, 0.95, 0.85) * (pow(sd, 12.0) * 0.25 + pow(sd, 300.0) * 1.5);
+    return c;
+  }
+  vec3 tonemap (vec3 x) {
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+  }
+  vec3 rockPalette (float id, float tex) {
+    vec3 a;
+    vec3 b;
+    if (id < 0.25) { a = vec3(0.30, 0.29, 0.28); b = vec3(0.52, 0.51, 0.48); }
+    else if (id < 0.5) { a = vec3(0.27, 0.22, 0.18); b = vec3(0.50, 0.43, 0.36); }
+    else if (id < 0.7) { a = vec3(0.14, 0.14, 0.15); b = vec3(0.32, 0.31, 0.32); }
+    else if (id < 0.85) { a = vec3(0.38, 0.33, 0.25); b = vec3(0.62, 0.56, 0.46); }
+    else { a = vec3(0.32, 0.19, 0.14); b = vec3(0.55, 0.36, 0.27); }
+    return mix(a, b, tex);
+  }
+  // Irregular outline of a rock: radius as a function of the angle around its centre.
+  float rockRadius (float ang, float seed) {
+    return 1.0 + (vnoise(vec2(ang * 1.6 + seed * 6.28, seed * 5.0)) - 0.5) * 0.44
+               + (vnoise(vec2(ang * 4.0 + seed * 3.0, 2.0 + seed)) - 0.5) * 0.16
+               + (vnoise(vec2(ang * 9.0 + seed * 8.0, 5.0 + seed)) - 0.5) * 0.07;
+  }
+  void main () {
+    vec2 p = vUv - 0.5;
+    p.x *= aspectRatio;
+    // ---- surface geometry ----
+    vec4 dc = texture2D(uDye, vUv);
+    float H = dc.y;
+    float hL = texture2D(uDye, vL).y;
+    float hR = texture2D(uDye, vR).y;
+    float hT = texture2D(uDye, vT).y;
+    float hB = texture2D(uDye, vB).y;
+    float lapRaw = hL + hR + hT + hB - 4.0 * H;
+    vec2 slope = vec2(hR - hL, hT - hB) / (2.0 * texelSize.y) * uNormal;
+    // real water never tilts more than ~30 degrees: clamp the extremes around rocks
+    float slopeLen = length(slope);
+    if (slopeLen > 0.55) slope *= 0.55 / slopeLen;
+    vec3 n = normalize(vec3(-slope, 1.0));
+    // wider stencil for the curvature that focuses light: single-texel curvature is
+    // dominated by grid noise and reads as blocky blobs
+    vec2 t2 = 2.0 * texelSize;
+    float lapWide = texture2D(uDye, vUv - vec2(t2.x, 0.0)).y + texture2D(uDye, vUv + vec2(t2.x, 0.0)).y
+                  + texture2D(uDye, vUv - vec2(0.0, t2.y)).y + texture2D(uDye, vUv + vec2(0.0, t2.y)).y - 4.0 * H;
+    lapRaw = lapRaw * 0.35 + lapWide * 0.065;
+    // ---- camera: standing on the bank, looking downstream (tilted view) ----
+    vec3 viewDir = normalize(vec3(p.x * 0.8, 0.8415 + p.y * 0.432, -0.5403 + p.y * 0.672));
+    vec3 hv = normalize(uSunDir - viewDir);
+    float depthF = texture2D(uBottom, vUv).w;
+    float waterMask = smoothstep(0.0, 0.012, depthF);
+    // ---- rocks: wet ring, meniscus, bed shadow, bow wave, shaded dome ----
+    float rockMask = 0.0;
+    vec3 rockCol = vec3(0.0);
+    float wetDark = 0.0;
+    float meniscus = 0.0;
+    float shadow = 0.0;
+    float bow = 0.0;
+    for (int i = 0; i < 24; i++) {
+      if (i >= uRockCount) break;
+      vec4 rk = uRocks[i];
+      vec2 d = vUv - rk.xy;
+      d.x *= aspectRatio;
+      float dist = length(d);
+      float r = rk.z;
+      if (dist > r * 2.6) continue;
+      float ang = atan(d.y, d.x);
+      float rr = r * rockRadius(ang, rk.w);
+      wetDark = max(wetDark, (1.0 - smoothstep(r, r * 2.0, dist)) * 0.35);
+      // contact shadow hugging the base, plus the cast shadow thrown away from the sun
+      shadow = max(shadow, (1.0 - smoothstep(rr, rr * 1.25, dist)) * 0.45);
+      vec2 sh = d + uSunDir.xy * r * 1.5;
+      shadow = max(shadow, (1.0 - smoothstep(r * 0.8, r * 1.3, length(sh))) * 0.85 * (1.0 - smoothstep(0.6, 0.95, uSunDir.z)));
+      float mn = exp(-pow((dist - rr * 1.04) / (r * 0.09 + 0.0015), 2.0));
+      meniscus = max(meniscus, mn * smoothstep(rr * 0.98, rr * 1.01, dist));
+      // bow wave: water piles up against the upstream face of the rock
+      // ambient flow: sampled on a ring around the rock (its centre is inside the solid mask,
+      // where the velocity is zero, which used to silence the bow wave and the lee)
+      vec2 ox = vec2(r * 1.4 / aspectRatio, 0.0), oy = vec2(0.0, r * 1.4);
+      vec4 fs = vec4(texture2D(uVelocity, rk.xy + ox).xy, texture2D(uVelocity, rk.xy - ox).xy);
+      vec2 ft = texture2D(uVelocity, rk.xy + oy).xy, fb = texture2D(uVelocity, rk.xy - oy).xy;
+      vec2 fd = fs.xy; float fl = length(fd);
+      if (length(fs.zw) > fl) { fd = fs.zw; fl = length(fs.zw); }
+      if (length(ft) > fl) { fd = ft; fl = length(ft); }
+      if (length(fb) > fl) { fd = fb; fl = length(fb); }
+      float upstream = fl > 0.0001 ? max(-dot(d / max(dist, 0.0001), fd / fl), 0.0) : 0.0;
+      float bw = exp(-pow((dist - rr * 1.07) / (r * 0.10 + 0.001), 2.0)) * pow(upstream, 1.5);
+      bow = max(bow, bw);
+      if (dist < rr) {
+        float hgt = pow(max(0.0, 1.0 - dist * dist / (rr * rr)), 0.6);   // flat-topped boulder, steep sides
+        vec3 rn = normalize(vec3(d / rr * 0.95, hgt + 0.12));
+        rn = normalize(rn + vec3(vnoise(d * 70.0 + rk.w * 13.0) - 0.5, vnoise(d * 70.0 + rk.w * 13.0 + 7.3) - 0.5, 0.0) * 0.6);
+        float tex = fbm(d * 28.0 + rk.w * 10.0) * 0.6 + vnoise(d * 95.0 + rk.w * 7.0) * 0.4;
+        vec3 base = rockPalette(rk.w, tex);
+        base *= (0.55 + 0.9 * fbm(d * 40.0 + rk.w * 3.0)) * (0.8 + 0.4 * vnoise(d * 150.0 + rk.w * 9.0));   // granite speckle
+        float diff = max(dot(rn, uSunDir), 0.0);
+        float wet = 1.0 - smoothstep(0.0, 0.35, hgt);
+        float spec = pow(max(dot(rn, hv), 0.0), 50.0) * (0.08 + 0.5 * wet);
+        vec3 col = base * (0.14 + 1.15 * diff) + spec * vec3(1.0, 0.97, 0.9);
+        col *= mix(0.3, 1.0, smoothstep(0.0, 0.3, hgt));
+        float edge = 1.0 - smoothstep(rr - 0.004, rr, dist);
+        rockCol = mix(rockCol, col, edge * (1.0 - rockMask));
+        rockMask = max(rockMask, edge);
+      }
+    }
+    // ---- refraction of the bed ----
+    float depthN = depthF * uDepth;
+    vec2 refr = n.xy * (0.09 + 0.22 * depthF);
+    vec2 buv = vUv + vec2(refr.x / aspectRatio, refr.y);
+    vec3 bed = texture2D(uBottom, buv).rgb;
+    // the submerged base of each rock continues below the waterline: seen through the water,
+    // displaced by the ripples and tinted by absorption like the rest of the bed
+    for (int i = 0; i < 24; i++) {
+      if (i >= uRockCount) break;
+      vec4 rk = uRocks[i];
+      vec2 d = buv - rk.xy;
+      d.x *= aspectRatio;
+      float dist = length(d);
+      float r = rk.z;
+      if (dist > r * 1.6) continue;
+      float ang = atan(d.y, d.x);
+      float rr = r * rockRadius(ang, rk.w);
+      float skirt = smoothstep(rr * 0.92, rr * 1.02, dist) * (1.0 - smoothstep(rr * 1.08, rr * 1.42, dist));
+      if (skirt <= 0.0) continue;
+      vec3 rn = normalize(vec3(d / max(dist, 0.0001) * 1.2, -0.35));
+      float diff = max(dot(rn, uSunDir), 0.0);
+      vec3 base = rockPalette(rk.w, fbm(d * 28.0 + rk.w * 10.0)) * (0.72 + 0.56 * fbm(d * 60.0 + rk.w * 3.0));
+      bed = mix(bed, base * (0.45 + 0.7 * diff), skirt * 0.92 * waterMask);
+    }
+    bed *= 1.0 - wetDark;
+    // ---- caustics: light focused by the surface curvature, plus a drifting light network ----
+    float lapTrue = lapRaw / (texelSize.y * texelSize.y) * uNormal;
+    vec2 velC = texture2D(uVelocity, vUv).xy;
+    float net = causticNet(p * 16.0 - velC * mod(uTime, 64.0) * 1.5, uTime);
+    float caustic = 1.0 + uCaustics * (clamp(-lapTrue * 0.012, -0.5, 1.2) * 0.6 + (net - 0.3) * 0.9) * waterMask;
+    vec3 absorb = exp(-depthN * vec3(0.80, 0.22, 0.10) * 1.1);
+    vec3 scatter = vec3(0.015, 0.09, 0.10) * (1.0 - exp(-depthN * 1.4)) * (0.8 + 0.4 * fbm(p * 6.0));
+    // the rock's cast shadow darkens bed and scattered light alike
+    vec3 bedLit = (bed * caustic * absorb + scatter) * (1.0 - shadow);
+    // ---- Fresnel reflection of the sky ----
+    vec3 refl = skyColor(reflect(viewDir, n), uSunDir);
+    float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, -viewDir), 0.0), 5.0);
+    vec3 water = mix(bedLit, refl, clamp(fres * uRefl * 2.6, 0.0, 1.0));
+    // ---- sun glints: a tight sparkle, a silky sheen and a broad halo. The sparkle uses a
+    // per-pixel jittered normal so it breaks into individual pin-points that flicker. ----
+    vec2 jitter = vec2(hash12(vUv * uDyeRes + fract(uTime * 2.3) * 17.0), hash12(vUv * uDyeRes + 7.7 + fract(uTime * 2.3) * 17.0)) - 0.5;
+    vec3 nG = normalize(vec3(-(slope + jitter * 0.03), 1.0));
+    float ndh = max(dot(nG, hv), 0.0);
+    // the sparkle lobe is ~1 degree wide (narrower than the slope spread, so it breaks into
+    // pin-points instead of a saturated disc); the other two are a silky sheen and a broad halo
+    float glint = pow(ndh, 4000.0) * 6.0 + pow(ndh, 150.0) * 0.12 + pow(ndh, 12.0) * 0.05;
+    water += glint * uGlints * vec3(1.0, 0.96, 0.88) * waterMask;
+    // ---- foam: the simulated foam field, textured by streaks carried along with the flow ----
+    vec2 vel = velC;
+    float vl = length(vel);
+    vec2 fdir = vl > 0.001 ? vel / vl : vec2(1.0, 0.0);
+    vec2 fn = vec2(-fdir.y, fdir.x);
+    vec2 adv = p - vel * mod(uTime, 64.0) * 0.7;
+    vec2 fq = vec2(dot(adv, fdir) * 25.0, dot(adv, fn) * 120.0);   // long along the flow, short across
+    float fd = dc.x * uFoamAmount;
+    float foam = smoothstep(0.10, 0.45, fd * (0.75 + 0.5 * fbm(fq))) * waterMask;
+    foam *= 0.55 + 0.45 * smoothstep(0.25, 0.75, vnoise(fq * 2.5 + fdir * 50.0));   // bubbles inside the sheet
+    foam = clamp(max(foam, bow * 0.7), 0.0, 1.0);
+    vec3 foamCol = vec3(0.86, 0.90, 0.92) * (0.55 + 0.5 * max(dot(n, uSunDir), 0.0)) + pow(ndh, 40.0) * 0.1;
+    water = mix(water, foamCol, foam);
+    // ---- shoreline ----
+    water += meniscus * (0.15 + 0.35 * max(dot(n, uSunDir), 0.0)) * waterMask * (1.0 - foam) * vec3(1.0, 1.0, 0.98);
+    vec3 dry = texture2D(uBottom, vUv).rgb;
+    vec3 color = mix(dry, water, waterMask);
+    color += exp(-pow((depthF - 0.02) / 0.012, 2.0)) * uBanks * 0.10 * vec3(1.0, 1.0, 0.98);
+    color = mix(color, rockCol, rockMask);
+    // ---- tone map, gamma, dither ----
+    color = pow(tonemap(color), vec3(1.0 / 2.2));
+    color += (hash12(gl_FragCoord.xy + fract(uTime) * 100.0) - 0.5) * 2.0 / 255.0;
+    gl_FragColor = vec4(color, 1.0);
+  }
+`;
+// ============================================================================
+//  Engine: WebGL setup, framebuffers, simulation loop, interaction, UI
+// ============================================================================
+(function () {
+  const $ = (s) => document.querySelector(s);
+  const canvas = $('canvas#sim');
+  const overlay = $('#overlay');
+  const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const MAX_EMITTERS = 16;
+  const MAX_ROCKS = 24;
+  const FIXED_DT = 1 / 60;
+  const PRESSURE_ITER = 24;
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+  let broken = false;
+  function fatal (msg) {
+    broken = true;
+    $('#fatal').classList.add('show');
+    $('#fatal-msg').textContent = msg;
+    console.error(msg);
+  }
+
+  // ------------------------------------------------------------------ config
+  const QUALITY = { low: { sim: 128, dye: 256 }, medium: { sim: 192, dye: 400 }, high: { sim: 256, dye: 720 } };
+  // Surface height is stored in the dye texture (16-bit float) at 100x its physical size:
+  // ripple heights of a few 1e-5 are below half-float's smallest normal and get flushed to
+  // zero, which leaves the water perfectly flat. Everything that reads H divides by this.
+  const H_SCALE = 100;
+  const config = {
+    preset: 'stream', banks: 1, flow: 0.45, viscosity: 0.30, swirl: 0.45, ripples: 0.60, foam: 0.50,
+    depth: 0.40, sun: 0.50, glints: 0.60, caustics: 0.50, rain: false,
+    quality: isMobile ? 'low' : 'high', paused: false
+  };
+  const SLIDERS = [
+    { id: 's-flow', key: 'flow', fmt: v => v.toFixed(2) },
+    { id: 's-visc', key: 'viscosity', fmt: v => v.toFixed(2) },
+    { id: 's-swirl', key: 'swirl', fmt: v => v.toFixed(2) },
+    { id: 's-ripple', key: 'ripples', fmt: v => v.toFixed(2) },
+    { id: 's-foam', key: 'foam', fmt: v => v.toFixed(2) },
+    { id: 's-depth', key: 'depth', fmt: v => v.toFixed(2) },
+    { id: 's-sun', key: 'sun', fmt: v => v.toFixed(2) },
+    { id: 's-glints', key: 'glints', fmt: v => v.toFixed(2) },
+    { id: 's-caustics', key: 'caustics', fmt: v => v.toFixed(2) }
+  ];
+  // Channel geometry, mirrored from the shader so rocks can be placed inside the water.
+  const channelCenter = x => 0.5 + 0.13 * Math.sin(x * 6.2831853 * 0.9 + 0.6) + 0.05 * Math.sin(x * 6.2831853 * 2.3 + 2.1);
+  const channelHalfWidth = x => 0.30 + 0.04 * Math.sin(x * 6.2831853 * 1.7 + 1.3);
+  const PRESETS = {
+    stream: { banks: 1, flow: 0.45, viscosity: 0.30, swirl: 0.45, ripples: 0.60, foam: 0.50, depth: 0.40, sun: 0.50, rain: false,
+      rocks: [[0.26, -0.10, 0.055], [0.50, 0.09, 0.045], [0.68, -0.07, 0.065], [0.84, 0.12, 0.040]], jets: [] },
+    rapids: { banks: 1, flow: 0.95, viscosity: 0.12, swirl: 0.75, ripples: 0.85, foam: 1.0, depth: 0.28, sun: 0.40, rain: false,
+      rocks: [[0.18, 0.00, 0.070], [0.36, -0.12, 0.050], [0.48, 0.10, 0.060], [0.60, -0.05, 0.080], [0.74, 0.08, 0.050], [0.88, -0.10, 0.055]], jets: [] },
+    pond: { banks: 0, flow: 0.0, viscosity: 0.60, swirl: 0.15, ripples: 0.70, foam: 0.15, depth: 0.60, sun: 0.30, rain: true,
+      rocks: [[0.28, 0.25, 0.070], [0.72, -0.22, 0.050]], jets: [] },
+    whirl: { banks: 0, flow: 0.0, viscosity: 0.05, swirl: 0.60, ripples: 0.60, foam: 0.60, depth: 0.50, sun: 0.50, rain: false,
+      rocks: [], jets: [{ x: 0.5, y: 0.5, r: 0.30, type: 1, dir: [1, 0], speed: 1.2, foam: 0.5 }] }
+  };
+
+  let rocks = [];
+  let emitters = [];
+  let mode = 'stir';
+  let time = 0;
+  let bottomDirty = false;
+
+  // ------------------------------------------------------------ WebGL setup
+  let gl, ext, aspect = 1;
+  let velocity, dye, pressure, divergence, curl, mask, bottom;
+  const prog = {};
+
+  function initGL () {
+    const params = { alpha: false, depth: false, stencil: false, antialias: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
+    let ctx = canvas.getContext('webgl2', params);
+    const isWebGL2 = !!ctx;
+    if (!ctx) ctx = canvas.getContext('webgl', params) || canvas.getContext('experimental-webgl', params);
+    if (!ctx) { fatal('Could not create a WebGL context.'); return false; }
+    let halfFloatTexType = null, supportLinearFiltering = false;
+    if (isWebGL2) {
+      ctx.getExtension('EXT_color_buffer_float');
+      supportLinearFiltering = true;          // 16F textures are filterable in core ES 3.0
+      halfFloatTexType = ctx.HALF_FLOAT;
+    } else {
+      const hf = ctx.getExtension('OES_texture_half_float');
+      supportLinearFiltering = !!ctx.getExtension('OES_texture_half_float_linear');
+      halfFloatTexType = hf ? hf.HALF_FLOAT_OES : null;
+    }
+    if (!halfFloatTexType) { fatal('Floating-point textures are not supported on this device.'); return false; }
+    gl = ctx;
+
+    function supportRenderTextureFormat (internalFormat, format, type) {
+      const texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, 4, 4, 0, format, type, null);
+      const fbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.deleteFramebuffer(fbo);
+      gl.deleteTexture(texture);
+      return ok;
+    }
+    function getSupportedFormat (internalFormat, format, type) {
+      if (!supportRenderTextureFormat(internalFormat, format, type)) {
+        if (isWebGL2 && internalFormat === gl.R16F) return getSupportedFormat(gl.RG16F, gl.RG, type);
+        if (isWebGL2 && internalFormat === gl.RG16F) return getSupportedFormat(gl.RGBA16F, gl.RGBA, type);
+        return null;
+      }
+      return { internalFormat, format };
+    }
+    let formatRGBA, formatRG, formatR;
+    if (isWebGL2) {
+      formatRGBA = getSupportedFormat(gl.RGBA16F, gl.RGBA, halfFloatTexType);
+      formatRG = getSupportedFormat(gl.RG16F, gl.RG, halfFloatTexType);
+      formatR = getSupportedFormat(gl.R16F, gl.RED, halfFloatTexType);
+    } else {
+      formatRGBA = getSupportedFormat(gl.RGBA, gl.RGBA, halfFloatTexType);
+      formatRG = formatRGBA;
+      formatR = formatRGBA;
+    }
+    if (!formatRGBA || !formatRG || !formatR) { fatal('Rendering to floating-point textures is not supported on this device.'); return false; }
+    ext = { halfFloatTexType, supportLinearFiltering, formatRGBA, formatRG, formatR };
+    return true;
+  }
+
+  function compileShader (type, source, keywords) {
+    if (keywords) source = keywords.map(k => '#define ' + k + '\n').join('') + source;
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      fatal('Shader compile error:\n' + gl.getShaderInfoLog(shader));
+      return null;
+    }
+    return shader;
+  }
+  function createProgram (vs, fs) {
+    if (!vs || !fs) return null;
+    const program = gl.createProgram();
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.bindAttribLocation(program, 0, 'aPosition');
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      fatal('Program link error:\n' + gl.getProgramInfoLog(program));
+      return null;
+    }
+    return program;
+  }
+  function getUniforms (program) {
+    const uniforms = {};
+    const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < count; i++) {
+      let name = gl.getActiveUniform(program, i).name;
+      if (name.endsWith('[0]')) name = name.slice(0, -3);   // arrays are reported by their first element
+      uniforms[name] = gl.getUniformLocation(program, name);
+    }
+    return uniforms;
+  }
+  class Program {
+    constructor (fragmentSource, keywords) {
+      this.program = createProgram(compileShader(gl.VERTEX_SHADER, VERT), compileShader(gl.FRAGMENT_SHADER, fragmentSource, keywords));
+      if (this.program) this.uniforms = getUniforms(this.program);
+    }
+    bind () { gl.useProgram(this.program); }
+  }
+
+  function initPrograms () {
+    const filterKeywords = ext.supportLinearFiltering ? null : ['MANUAL_FILTERING'];
+    prog.copy = new Program(FRAG.copy);
+    prog.clear = new Program(FRAG.clear);
+    prog.splat = new Program(FRAG.splat);
+    prog.maskRock = new Program(FRAG.maskRock);
+    prog.maskBanks = new Program(FRAG.maskBanks);
+    prog.advection = new Program(FRAG.advection, filterKeywords);
+    prog.curl = new Program(FRAG.curl);
+    prog.vorticity = new Program(FRAG.vorticity);
+    prog.divergence = new Program(FRAG.divergence);
+    prog.pressure = new Program(FRAG.pressure);
+    prog.gradientSubtract = new Program(FRAG.gradientSubtract);
+    prog.forces = new Program(FRAG.forces);
+    prog.dyeForces = new Program(FRAG.dyeForces);
+    prog.wave = new Program(FRAG.wave);
+    prog.bottom = new Program(FRAG.bottom);
+    prog.display = new Program(FRAG.display);
+  }
+
+  // Fullscreen quad + draw helper
+  let blit;
+  function initBlit () {
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, -1, 1, 1, 1, 1, -1]), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2, 0, 2, 3]), gl.STATIC_DRAW);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(0);
+    blit = (target, doClear) => {
+      if (target == null) {
+        gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      } else {
+        gl.viewport(0, 0, target.width, target.height);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+      }
+      if (doClear) { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+      gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0);
+    };
+  }
+
+  // ------------------------------------------------------------- framebuffers
+  function createFBO (w, h, internalFormat, format, type, param) {
+    gl.activeTexture(gl.TEXTURE0);
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, param);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, param);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, w, h, 0, format, type, null);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    return {
+      texture, fbo, width: w, height: h, texelSizeX: 1 / w, texelSizeY: 1 / h,
+      attach (id) { gl.activeTexture(gl.TEXTURE0 + id); gl.bindTexture(gl.TEXTURE_2D, texture); return id; }
+    };
+  }
+  function deleteFBO (f) {
+    if (!f) return;
+    gl.deleteTexture(f.texture);
+    gl.deleteFramebuffer(f.fbo);
+  }
+  function createDoubleFBO (w, h, internalFormat, format, type, param) {
+    let fbo1 = createFBO(w, h, internalFormat, format, type, param);
+    let fbo2 = createFBO(w, h, internalFormat, format, type, param);
+    return {
+      width: w, height: h, texelSizeX: 1 / w, texelSizeY: 1 / h,
+      get read () { return fbo1; }, set read (v) { fbo1 = v; },
+      get write () { return fbo2; }, set write (v) { fbo2 = v; },
+      swap () { const t = fbo1; fbo1 = fbo2; fbo2 = t; }
+    };
+  }
+  function resizeFBO (target, w, h, internalFormat, format, type, param) {
+    const newFBO = createFBO(w, h, internalFormat, format, type, param);
+    prog.copy.bind();
+    gl.uniform2f(prog.copy.uniforms.texelSize, 1 / w, 1 / h);
+    gl.uniform1i(prog.copy.uniforms.uTexture, target.attach(0));
+    blit(newFBO);
+    deleteFBO(target);
+    return newFBO;
+  }
+  function resizeDoubleFBO (target, w, h, internalFormat, format, type, param) {
+    if (target.width === w && target.height === h) return target;
+    target.read = resizeFBO(target.read, w, h, internalFormat, format, type, param);
+    deleteFBO(target.write);
+    target.write = createFBO(w, h, internalFormat, format, type, param);
+    target.width = w; target.height = h; target.texelSizeX = 1 / w; target.texelSizeY = 1 / h;
+    return target;
+  }
+  function getResolution (resolution) {
+    let ar = gl.drawingBufferWidth / gl.drawingBufferHeight;
+    if (ar < 1) ar = 1 / ar;
+    const min = Math.round(resolution), max = Math.round(resolution * ar);
+    return gl.drawingBufferWidth > gl.drawingBufferHeight ? { width: max, height: min } : { width: min, height: max };
+  }
+  function initFramebuffers () {
+    const q = QUALITY[config.quality];
+    const simRes = getResolution(q.sim);
+    const dyeRes = getResolution(q.dye);
+    aspect = gl.drawingBufferWidth / gl.drawingBufferHeight;
+    const texType = ext.halfFloatTexType;
+    const rgba = ext.formatRGBA, rg = ext.formatRG, r = ext.formatR;
+    const filtering = ext.supportLinearFiltering ? gl.LINEAR : gl.NEAREST;
+    gl.disable(gl.BLEND);
+    if (!dye) dye = createDoubleFBO(dyeRes.width, dyeRes.height, rgba.internalFormat, rgba.format, texType, filtering);
+    else dye = resizeDoubleFBO(dye, dyeRes.width, dyeRes.height, rgba.internalFormat, rgba.format, texType, filtering);
+    if (!velocity) velocity = createDoubleFBO(simRes.width, simRes.height, rg.internalFormat, rg.format, texType, filtering);
+    else velocity = resizeDoubleFBO(velocity, simRes.width, simRes.height, rg.internalFormat, rg.format, texType, filtering);
+    deleteFBO(divergence); deleteFBO(curl); deleteFBO(mask); deleteFBO(bottom);
+    divergence = createFBO(simRes.width, simRes.height, r.internalFormat, r.format, texType, filtering);
+    curl = createFBO(simRes.width, simRes.height, r.internalFormat, r.format, texType, filtering);
+    pressure = pressure
+      ? resizeDoubleFBO(pressure, simRes.width, simRes.height, r.internalFormat, r.format, texType, gl.NEAREST)
+      : createDoubleFBO(simRes.width, simRes.height, r.internalFormat, r.format, texType, gl.NEAREST);
+    mask = createFBO(simRes.width, simRes.height, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
+    const s = Math.min(1, 1920 / gl.drawingBufferWidth);
+    bottom = createFBO(Math.max(2, Math.round(gl.drawingBufferWidth * s)), Math.max(2, Math.round(gl.drawingBufferHeight * s)), gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
+    $('#res').textContent = simRes.width + '\u00d7' + simRes.height + ' sim \u00b7 ' + dyeRes.width + '\u00d7' + dyeRes.height + ' surface';
+  }
+
+  function resizeCanvas () {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(2, Math.floor(canvas.clientWidth * dpr));
+    const h = Math.max(2, Math.floor(canvas.clientHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; return true; }
+    return false;
+  }
+
+  // ----------------------------------------------------------- scene helpers
+  const emitterArr = new Float32Array(MAX_EMITTERS * 4);
+  const emitterDataArr = new Float32Array(MAX_EMITTERS * 4);
+  const rockArr = new Float32Array(MAX_ROCKS * 4);
+  function packEmitters () {
+    emitters.forEach((e, i) => {
+      emitterArr.set([e.x, e.y, e.r, e.type], i * 4);
+      emitterDataArr.set([e.dir[0], e.dir[1], e.speed, e.foam], i * 4);
+    });
+  }
+  function packRocks () { rocks.forEach((r, i) => rockArr.set([r.x, r.y, r.r, r.seed], i * 4)); }
+  function sunDir () {
+    // 0 = early morning (12°), 1 = early afternoon (58°). The camera looks at the water at
+    // 33 degrees, so around the default the sun's mirror point (the glitter path) crosses
+    // the middle of the view; a higher sun pushes it toward the viewer, a lower one upstream.
+    const el = (12 + config.sun * 46) * Math.PI / 180, az = 20 * Math.PI / 180;
+    return [Math.sin(az) * Math.cos(el), Math.cos(az) * Math.cos(el), Math.sin(el)];
+  }
+  // Surface-height units -> visual slope for the shading only. The slope force on the flow
+  // uses its own fixed scale (U.uSlopeScale), so changing the look never changes the current.
+  function normalScale () { return 3.4 * (0.2 + 0.8 * config.ripples) / H_SCALE; }
+
+  function renderMask () {
+    gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, mask.fbo);
+    gl.viewport(0, 0, mask.width, mask.height);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (config.banks) {
+      prog.maskBanks.bind();
+      gl.uniform2f(prog.maskBanks.uniforms.texelSize, mask.texelSizeX, mask.texelSizeY);
+      gl.uniform1f(prog.maskBanks.uniforms.uBanks, 1);
+      blit(mask);
+    }
+    if (rocks.length) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      prog.maskRock.bind();
+      gl.uniform2f(prog.maskRock.uniforms.texelSize, mask.texelSizeX, mask.texelSizeY);
+      gl.uniform1f(prog.maskRock.uniforms.aspectRatio, aspect);
+      rocks.forEach(r => {
+        gl.uniform2f(prog.maskRock.uniforms.point, r.x, r.y);
+        gl.uniform1f(prog.maskRock.uniforms.radius, r.r);
+        blit(mask);
+      });
+      gl.disable(gl.BLEND);
+    }
+  }
+  function renderBottom () {
+    prog.bottom.bind();
+    gl.uniform2f(prog.bottom.uniforms.texelSize, bottom.texelSizeX, bottom.texelSizeY);
+    gl.uniform1f(prog.bottom.uniforms.aspectRatio, aspect);
+    gl.uniform1f(prog.bottom.uniforms.uBanks, config.banks);
+    gl.uniform3fv(prog.bottom.uniforms.uSunDir, sunDir());
+    blit(bottom);
+  }
+  function clearFields () {
+    gl.disable(gl.BLEND);
+    [velocity.read, velocity.write, dye.read, dye.write, pressure.read, pressure.write, divergence, curl].forEach(f => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo);
+      gl.viewport(0, 0, f.width, f.height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    });
+  }
+
+  // ------------------------------------------------------------ simulation
+  const splatQueue = [];
+  let debugHook = null;   // test harness: called after each dye pass with (passName, texture)
+  function applySplats () {
+    if (!splatQueue.length) return;
+    gl.disable(gl.BLEND);
+    for (const s of splatQueue) {
+      prog.splat.bind();
+      gl.uniform1f(prog.splat.uniforms.aspectRatio, aspect);
+      gl.uniform2f(prog.splat.uniforms.point, s.x, s.y);
+      gl.uniform1f(prog.splat.uniforms.uClamp, 1.5);
+      gl.uniform1f(prog.splat.uniforms.radius, s.r * s.r);
+      gl.uniform2f(prog.splat.uniforms.texelSize, velocity.texelSizeX, velocity.texelSizeY);
+      gl.uniform1i(prog.splat.uniforms.uTarget, velocity.read.attach(0));
+      gl.uniform4f(prog.splat.uniforms.color, s.dx, s.dy, 0, 0);
+      blit(velocity.write); velocity.swap();
+      if (s.h || s.foam) {
+        gl.uniform1f(prog.splat.uniforms.uClamp, 0);
+        gl.uniform1f(prog.splat.uniforms.radius, s.hr * s.hr);
+        gl.uniform2f(prog.splat.uniforms.texelSize, dye.texelSizeX, dye.texelSizeY);
+        gl.uniform1i(prog.splat.uniforms.uTarget, dye.read.attach(0));
+        gl.uniform4f(prog.splat.uniforms.color, s.foam, s.h * H_SCALE, 0, 0);
+        blit(dye.write); dye.swap();
+      }
+    }
+    splatQueue.length = 0;
+  }
+
+  function step (dt) {
+    gl.disable(gl.BLEND);
+    const stx = velocity.texelSizeX, sty = velocity.texelSizeY;
+    let P, U;
+    applySplats();
+
+    // velocity advection
+    P = prog.advection; P.bind(); U = P.uniforms;
+    gl.uniform2f(U.texelSize, stx, sty);
+    gl.uniform2f(U.dyeTexelSize, stx, sty);
+    gl.uniform1i(U.uVelocity, velocity.read.attach(0));
+    gl.uniform1i(U.uSource, velocity.read.attach(0));
+    gl.uniform1f(U.dt, dt);
+    gl.uniform1f(U.dissipation, 0.0);
+    gl.uniform1f(U.aspectRatio, aspect);
+    blit(velocity.write); velocity.swap();
+
+    // vorticity confinement
+    P = prog.curl; P.bind(); U = P.uniforms;
+    gl.uniform2f(U.texelSize, stx, sty);
+    gl.uniform1i(U.uVelocity, velocity.read.attach(0));
+    blit(curl);
+    P = prog.vorticity; P.bind(); U = P.uniforms;
+    gl.uniform2f(U.texelSize, stx, sty);
+    gl.uniform1i(U.uVelocity, velocity.read.attach(0));
+    gl.uniform1i(U.uCurl, curl.attach(1));
+    gl.uniform1f(U.curl, config.swirl * 0.06);
+    gl.uniform1f(U.dt, dt);
+    gl.uniform1f(U.uInvTexel, 1 / sty);
+    blit(velocity.write); velocity.swap();
+
+    // external forces: inflow, jets, slope push, obstacles, viscosity
+    P = prog.forces; P.bind(); U = P.uniforms;
+    gl.uniform2f(U.texelSize, stx, sty);
+    gl.uniform1i(U.uVelocity, velocity.read.attach(0));
+    gl.uniform1i(U.uDye, dye.read.attach(1));
+    gl.uniform1i(U.uMask, mask.attach(2));
+    gl.uniform1f(U.aspectRatio, aspect);
+    gl.uniform1f(U.dt, dt);
+    gl.uniform1f(U.uDissipation, config.viscosity);
+    gl.uniform1f(U.uMaxSpeed, 1.5);
+    gl.uniform1f(U.uSlopeForce, config.ripples * 1.0);
+    gl.uniform1f(U.uSlopeScale, 0.2 / H_SCALE);
+    gl.uniform1f(U.uRelax, 1.2);
+    gl.uniform4f(U.uInflow, config.flow * 0.55, 0.03, 1.0, 0.0);
+    packEmitters();
+    gl.uniform4fv(U.uEmitters, emitterArr);
+    gl.uniform4fv(U.uEmitterData, emitterDataArr);
+    gl.uniform1i(U.uEmitterCount, emitters.length);
+    blit(velocity.write); velocity.swap();
+
+    // pressure projection (makes the flow divergence-free)
+    P = prog.divergence; P.bind(); U = P.uniforms;
+    gl.uniform2f(U.texelSize, stx, sty);
+    gl.uniform1i(U.uVelocity, velocity.read.attach(0));
+    blit(divergence);
+    P = prog.clear; P.bind(); U = P.uniforms;
+    gl.uniform2f(U.texelSize, stx, sty);
+    gl.uniform1i(U.uTexture, pressure.read.attach(0));
+    gl.uniform1f(U.value, 0.8);
+    blit(pressure.write); pressure.swap();
+    P = prog.pressure; P.bind(); U = P.uniforms;
+    gl.uniform2f(U.texelSize, stx, sty);
+    gl.uniform1i(U.uDivergence, divergence.attach(0));
+    for (let i = 0; i < PRESSURE_ITER; i++) {
+      gl.uniform1i(U.uPressure, pressure.read.attach(1));
+      blit(pressure.write); pressure.swap();
+    }
+    P = prog.gradientSubtract; P.bind(); U = P.uniforms;
+    gl.uniform2f(U.texelSize, stx, sty);
+    gl.uniform1i(U.uPressure, pressure.read.attach(0));
+    gl.uniform1i(U.uVelocity, velocity.read.attach(1));
+    gl.uniform1i(U.uMask, mask.attach(2));
+    blit(velocity.write); velocity.swap();
+
+    // surface advection (foam + height)
+    P = prog.advection; P.bind(); U = P.uniforms;
+    gl.uniform2f(U.texelSize, dye.texelSizeX, dye.texelSizeY);
+    gl.uniform2f(U.dyeTexelSize, dye.texelSizeX, dye.texelSizeY);
+    gl.uniform1i(U.uVelocity, velocity.read.attach(0));
+    gl.uniform1i(U.uSource, dye.read.attach(1));
+    gl.uniform1f(U.dt, dt);
+    gl.uniform1f(U.dissipation, 1.2);
+    gl.uniform1f(U.aspectRatio, aspect);
+    blit(dye.write); dye.swap();
+    if (debugHook) debugHook('dyeAdvection', dye.read);
+
+    // foam generation, micro-ripples, pile-up
+    P = prog.dyeForces; P.bind(); U = P.uniforms;
+    gl.uniform2f(U.texelSize, dye.texelSizeX, dye.texelSizeY);
+    gl.uniform1i(U.uDye, dye.read.attach(0));
+    gl.uniform1i(U.uCurl, curl.attach(1));
+    gl.uniform1i(U.uDivergence, divergence.attach(2));
+    gl.uniform1i(U.uVelocity, velocity.read.attach(3));
+    gl.uniform1i(U.uMask, mask.attach(4));
+    gl.uniform1f(U.aspectRatio, aspect);
+    gl.uniform1f(U.dt, dt);
+    gl.uniform1f(U.uInvTexel, 1 / sty);
+    gl.uniform1f(U.uTime, time);
+    gl.uniform1f(U.uFoam, config.foam);
+    gl.uniform1f(U.uMicro, 0.006 * H_SCALE * config.ripples * (256 / dye.height));
+    gl.uniform1f(U.uPile, 0.0015 * H_SCALE * config.ripples);
+    gl.uniform2f(U.uDyeRes, dye.width, dye.height);
+    gl.uniform4fv(U.uEmitters, emitterArr);
+    gl.uniform4fv(U.uEmitterData, emitterDataArr);
+    gl.uniform1i(U.uEmitterCount, emitters.length);
+    packRocks();
+    gl.uniform4fv(U.uRocks, rockArr);
+    gl.uniform1i(U.uRockCount, rocks.length);
+    blit(dye.write); dye.swap();
+    if (debugHook) debugHook('dyeForces', dye.read);
+
+    // ripple propagation
+    P = prog.wave; P.bind(); U = P.uniforms;
+    gl.uniform2f(U.texelSize, dye.texelSizeX, dye.texelSizeY);
+    gl.uniform1i(U.uDye, dye.read.attach(0));
+    gl.uniform1f(U.uWaveSpeed, 40.0);
+    gl.uniform1f(U.uDamping, 0.985);
+    gl.uniform1f(U.dt, dt);
+    blit(dye.write); dye.swap();
+    if (debugHook) debugHook('wave', dye.read);
+  }
+
+  function render () {
+    const P = prog.display; P.bind(); const U = P.uniforms;
+    gl.disable(gl.BLEND);
+    gl.uniform2f(U.texelSize, dye.texelSizeX, dye.texelSizeY);
+    gl.uniform1i(U.uDye, dye.read.attach(0));
+    gl.uniform1i(U.uBottom, bottom.attach(1));
+    gl.uniform1i(U.uVelocity, velocity.read.attach(2));
+    gl.uniform1f(U.aspectRatio, aspect);
+    gl.uniform1f(U.uTime, time);
+    gl.uniform1f(U.uNormal, normalScale());
+    gl.uniform2f(U.uDyeRes, dye.width, dye.height);
+    gl.uniform1f(U.uCaustics, config.caustics);
+    gl.uniform1f(U.uDepth, 0.2 + config.depth * 1.4);
+    gl.uniform1f(U.uRefl, 1.0);
+    gl.uniform1f(U.uGlints, config.glints);
+    gl.uniform3fv(U.uSunDir, sunDir());
+    gl.uniform1f(U.uFoamAmount, 0.6 + config.foam * 1.0);
+    gl.uniform1f(U.uBanks, config.banks);
+    packRocks();
+    gl.uniform4fv(U.uRocks, rockArr);
+    gl.uniform1i(U.uRockCount, rocks.length);
+    blit(null);
+  }
+
+  function rainStep (dt) {
+    if (Math.random() >= dt * 7) return;
+    const x = Math.random();
+    let y = Math.random();
+    if (config.banks) y = channelCenter(x) + (Math.random() - 0.5) * 2 * channelHalfWidth(x) * 0.85;
+    splatQueue.push({ x, y, dx: 0, dy: 0, r: 0.01, foam: 0, h: -(0.01 + Math.random() * 0.015), hr: 0.004 + Math.random() * 0.004 });
+  }
+
+  // ------------------------------------------------------------ interaction
+  const pointers = new Map();
+  const rockPreview = document.createElement('div');
+  rockPreview.className = 'rock-preview';
+  overlay.appendChild(rockPreview);
+
+  function toUv (e) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: (e.clientX - rect.left) / rect.width, y: 1 - (e.clientY - rect.top) / rect.height };
+  }
+  function setMode (m) {
+    mode = m;
+    document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+    canvas.className = m === 'stir' ? '' : 'mode-' + m;
+  }
+  function renderEmitters () {
+    overlay.querySelectorAll('.emitter').forEach(el => el.remove());
+    emitters.forEach(e => {
+      const el = document.createElement('div');
+      el.className = 'emitter' + (e.type ? ' vortex' : '');
+      el.style.left = (e.x * 100) + '%';
+      el.style.top = ((1 - e.y) * 100) + '%';
+      el.style.setProperty('--rot', (-Math.atan2(e.dir[1], e.dir[0]) * 180 / Math.PI) + 'deg');
+      overlay.appendChild(el);
+    });
+  }
+  function addRock (x, y, r) {
+    rocks.push({ x, y, r, seed: Math.random() });
+    if (rocks.length > MAX_ROCKS) rocks.shift();
+    renderMask();
+  }
+  function addJet (x, y, dir, speed) {
+    emitters.push({ x, y, r: 0.05, type: 0, dir, speed, foam: 1.2 });
+    if (emitters.length > MAX_EMITTERS) emitters.shift();
+    renderEmitters();
+  }
+  function removeNearest (x, y) {
+    const dist = (o) => Math.hypot((o.x - x) * aspect, o.y - y);
+    let ei = -1, ed = 0.06;
+    emitters.forEach((e, i) => { const d = dist(e); if (d < ed) { ed = d; ei = i; } });
+    if (ei >= 0) { emitters.splice(ei, 1); renderEmitters(); return; }
+    let ri = -1, rd = 0.03;
+    rocks.forEach((r, i) => { const d = dist(r) - r.r; if (d < rd) { rd = d; ri = i; } });
+    if (ri >= 0) { rocks.splice(ri, 1); renderMask(); }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    const { x, y } = toUv(e);
+    pointers.set(e.pointerId, { x, y, px: x, py: y, sx: x, sy: y, moved: false, r: 0 });
+    canvas.setPointerCapture(e.pointerId);
+    if (mode === 'rock') { rockPreview.style.display = 'block'; updateRockPreview(x, y, 0.02); }
+    e.preventDefault();
+  });
+  function updateRockPreview (x, y, r) {
+    rockPreview.style.left = (x * 100) + '%';
+    rockPreview.style.top = ((1 - y) * 100) + '%';
+    rockPreview.style.width = rockPreview.style.height = (2 * r * canvas.clientHeight) + 'px';
+  }
+  canvas.addEventListener('pointermove', (e) => {
+    const pt = pointers.get(e.pointerId);
+    if (!pt) return;
+    const { x, y } = toUv(e);
+    const dx = (x - pt.px) * aspect, dy = y - pt.py;
+    if (mode === 'stir') {
+      const len = Math.hypot(dx, dy);
+      if (len > 0.0005) {
+        pt.moved = true;
+        splatQueue.push({ x, y, dx: dx * 35, dy: dy * 35, r: 0.03, foam: Math.min(len * 8, 0.4), h: 0.004, hr: 0.015 });
+      }
+    } else if (mode === 'rock') {
+      pt.r = clamp(Math.hypot((x - pt.sx) * aspect, y - pt.sy), 0.02, 0.14);
+      updateRockPreview(pt.sx, pt.sy, pt.r);
+    }
+    pt.px = x; pt.py = y;
+  });
+  function endPointer (e) {
+    const pt = pointers.get(e.pointerId);
+    if (!pt) return;
+    pointers.delete(e.pointerId);
+    const { x, y } = toUv(e);
+    if (mode === 'stir' && !pt.moved) {
+      splatQueue.push({ x, y, dx: 0, dy: 0, r: 0.01, foam: 0, h: -0.02, hr: 0.012 });
+    } else if (mode === 'rock') {
+      rockPreview.style.display = 'none';
+      if (e.type === 'pointerup') addRock(pt.sx, pt.sy, pt.r || 0.05);
+    } else if (mode === 'jet' && e.type === 'pointerup') {
+      const dx = (x - pt.sx) * aspect, dy = y - pt.sy;
+      const len = Math.hypot(dx, dy);
+      addJet(pt.sx, pt.sy, len > 0.01 ? [dx / len, dy / len] : [1, 0], len > 0.01 ? clamp(len * 3, 0.4, 2.0) : 0.8);
+    } else if (mode === 'erase' && e.type === 'pointerup') {
+      removeNearest(x, y);
+    }
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  // -------------------------------------------------------------------- UI
+  function applyPreset (name) {
+    const p = PRESETS[name];
+    config.preset = name;
+    ['banks', 'flow', 'viscosity', 'swirl', 'ripples', 'foam', 'depth', 'sun', 'rain'].forEach(k => { config[k] = p[k]; });
+    rocks = p.rocks.map(([x, off, r]) => ({ x, y: p.banks ? channelCenter(x) + off : 0.5 + off, r, seed: Math.random() }));
+    emitters = p.jets.map(j => Object.assign({}, j, { dir: j.dir.slice() }));
+    SLIDERS.forEach(s => {
+      const input = $('#' + s.id);
+      input.value = config[s.key];
+      input.parentElement.querySelector('output').textContent = s.fmt(config[s.key]);
+    });
+    $('#btn-rain').classList.toggle('on', config.rain);
+    document.querySelectorAll('#presets button').forEach(b => b.classList.toggle('on', b.dataset.preset === name));
+    renderMask();
+    renderBottom();
+    renderEmitters();
+    clearFields();
+  }
+  function togglePause () {
+    config.paused = !config.paused;
+    document.body.classList.toggle('paused', config.paused);
+    $('#btn-pause').classList.toggle('on', config.paused);
+    $('#btn-pause span').textContent = config.paused ? 'Resume' : 'Pause';
+  }
+
+  function bindUI () {
+    document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+    document.querySelectorAll('#presets button').forEach(b => b.addEventListener('click', () => applyPreset(b.dataset.preset)));
+    SLIDERS.forEach(s => {
+      const input = $('#' + s.id);
+      const out = input.parentElement.querySelector('output');
+      input.addEventListener('input', () => {
+        config[s.key] = parseFloat(input.value);
+        out.textContent = s.fmt(config[s.key]);
+        if (s.key === 'sun') bottomDirty = true;
+      });
+    });
+    $('#btn-pause').addEventListener('click', togglePause);
+    $('#btn-reset').addEventListener('click', clearFields);
+    $('#btn-rain').addEventListener('click', () => { config.rain = !config.rain; $('#btn-rain').classList.toggle('on', config.rain); });
+    const quality = $('#s-quality');
+    quality.value = config.quality;
+    quality.addEventListener('change', () => {
+      config.quality = quality.value;
+      initFramebuffers();
+      renderMask();
+    });
+    $('#btn-toggle').addEventListener('click', () => $('#panel').classList.toggle('hidden'));
+    if (window.innerWidth <= 640) $('#panel').classList.add('hidden');
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (e.code === 'Space') { e.preventDefault(); togglePause(); }
+      else if (e.key === 'r' || e.key === 'R') clearFields();
+      else if (e.key >= '1' && e.key <= '4') setMode(['stir', 'jet', 'rock', 'erase'][+e.key - 1]);
+    });
+    window.addEventListener('resize', debounce(() => {
+      if (resizeCanvas()) { initFramebuffers(); renderMask(); renderBottom(); }
+    }, 150));
+  }
+
+  // ------------------------------------------------------------------- loop
+  let lastTime = performance.now(), acc = 0, frames = 0, fpsTime = 0;
+  function frame (now) {
+    if (broken) return;
+    const dt = Math.min((now - lastTime) / 1000, 1 / 30);
+    lastTime = now;
+    time += dt;
+    frames++; fpsTime += dt;
+    if (fpsTime >= 0.5) { $('#fps').textContent = Math.round(frames / fpsTime) + ' fps'; frames = 0; fpsTime = 0; }
+    if (resizeCanvas()) { initFramebuffers(); renderMask(); }
+    if (bottomDirty) { renderBottom(); bottomDirty = false; }
+    if (!config.paused) {
+      if (config.rain) rainStep(dt);
+      acc += dt;
+      let steps = 0;
+      while (acc >= FIXED_DT && steps < 2) { step(FIXED_DT); acc -= FIXED_DT; steps++; }
+      if (acc > FIXED_DT) acc = 0;
+    }
+    render();
+    requestAnimationFrame(frame);
+  }
+
+  // Debug / automation hook (used by the test harness; harmless for users)
+  window.__water = {
+    config, step, render, applyPreset, setMode, clearFields, rocks: () => rocks, emitters: () => emitters,
+    fields: () => ({ velocity, dye, mask, bottom, pressure, curl, divergence }),
+    splat: (s) => splatQueue.push(s),
+    glRef: () => gl,
+    // per-pass access for the test harness (isolating a single simulation pass)
+    progs: () => prog, blitTo: (t) => blit(t), newFBO: createFBO, maskObj: () => mask, normalScale: () => normalScale(),
+    setDebugHook: (fn) => { debugHook = fn; },
+    dyeRes: () => ({ w: dye.width, h: dye.height, tx: dye.texelSizeX, ty: dye.texelSizeY })
+  };
+
+  function init () {
+    if (!initGL()) return;
+    initBlit();
+    initPrograms();
+    if (broken) return;
+    resizeCanvas();
+    initFramebuffers();
+    applyPreset('stream');
+    setMode('stir');
+    bindUI();
+    requestAnimationFrame((t) => { lastTime = t; requestAnimationFrame(frame); });
+  }
+  init();
+})();
+</script>
+</body>
+</html>
